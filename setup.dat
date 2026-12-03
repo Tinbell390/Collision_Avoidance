@@ -1,3 +1,0 @@
-@echo off
-REM Legacy setup.dat name retained for compatibility; delegates to setup.bat.
-call "%~dp0setup.bat" %*
