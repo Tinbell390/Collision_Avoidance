@@ -1,0 +1,25 @@
+[project]
+name = "collision-avoidance"
+version = "0.1.0"
+description = "車車間通信を用いた衝突回避実験（実験環境・モニタ・解析ツール）"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "pyserial",
+    "numpy",
+    "pandas",
+    "matplotlib",
+    "scipy",
+]
+
+[dependency-groups]
+# 開発・検証用（学生向け環境には含めない: uv sync --no-dev）
+dev = [
+    "pytest",
+]
+
+[tool.uv]
+# P1ではまだ labtool/ パッケージが無いため、プロジェクト自体はインストールしない。
+# P4（CLI基盤）で labtool/ を作成するときに package = true にし、
+# [project.scripts] に exp = "labtool.cli:main" を追加する。
+package = false
