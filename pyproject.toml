@@ -10,6 +10,7 @@ dependencies = [
     "pandas",
     "matplotlib",
     "scipy",
+    "platformio==6.2.0",
 ]
 
 [dependency-groups]
