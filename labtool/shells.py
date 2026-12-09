@@ -121,11 +121,22 @@ def _cmd_gain(args, repl):
     repl.manager.send(f"gain {kp} {ki} {kd}")
 
 
+def _cmd_tune_run(args, repl):
+    if args:
+        repl.show("Usage: run")
+        return
+    repl.start_run_mode(
+        start=lambda: repl.manager.send("start lonery"),
+        finish=lambda: _cmd_finish([], repl),
+    )
+
+
 TUNE_SHELL = ShellSpec(
     name="tune",
     expect="monitor",
     commands={
         "start": _cmd_tune_start,
+        "run": _cmd_tune_run,
         "finish": _cmd_finish,
         "speed": _cmd_speed,
         "gain": _cmd_gain,
@@ -134,6 +145,8 @@ TUNE_SHELL = ShellSpec(
     help_lines=(
         "  speed <cm/s>          set the target speed",
         "  gain <KP> <KI> <KD>   set the PID gains",
+        "  run                   RUN MODE: next input = START, the input after = FINISH",
+        "                        (any input works, even an empty Enter; for emergency stops)",
         "  start                 start a solo run",
         "  finish                stop; the log is received, saved to log/ and analyzed",
         "  raw <text>            send text to the device as-is",
@@ -152,15 +165,30 @@ def _cmd_collide_start(args, repl):
     repl.show("Usage: start [--collision]")
 
 
+def _cmd_collide_run(args, repl):
+    flags = [a.lower() for a in args]
+    if flags not in ([], ["--collision"], ["collision"]):
+        repl.show("Usage: run [--collision]")
+        return
+    start_command = "start collision" if flags else "start"
+    repl.start_run_mode(
+        start=lambda: repl.manager.send(start_command),
+        finish=lambda: _cmd_finish([], repl),
+    )
+
+
 COLLIDE_SHELL = ShellSpec(
     name="collide",
     expect="monitor",
     commands={
         "start": _cmd_collide_start,
+        "run": _cmd_collide_run,
         "finish": _cmd_finish,
         "raw": _cmd_raw,
     },
     help_lines=(
+        "  run [--collision]     RUN MODE: next input = START, the input after = FINISH",
+        "                        (any input works, even an empty Enter; for emergency stops)",
         "  start --collision     start with the collision flag ON (the cars collide on purpose)",
         "  start                 start with the collision flag OFF (collision avoidance)",
         "  finish                stop; the logs are received, saved to log/ and analyzed",

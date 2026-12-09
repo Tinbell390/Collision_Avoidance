@@ -12,6 +12,7 @@ from __future__ import annotations
 import queue
 import sys
 import threading
+import time
 from typing import Callable
 
 import serial
@@ -123,6 +124,7 @@ class Repl:
         passthrough: bool = True,
         poll_s: float = 0.05,
         help_lines=(),
+        clock: Callable[[], float] = time.monotonic,
     ):
         self.manager = manager
         self.reader = reader
@@ -133,13 +135,22 @@ class Repl:
         self.passthrough = passthrough
         self.poll_s = poll_s
         self.help_lines = tuple(help_lines)
+        self.clock = clock
         self._prompt_shown = False
+        self._prompt_len = 0
+        # 走行モード（1回目の入力で start、2回目の入力で finish）
+        self._run_state: str | None = None        # None / "armed" / "running"
+        self._run_start = None
+        self._run_finish = None
+        self._run_debounce_s = 0.5
+        self._run_started_at = 0.0
+        self._run_armed_at = 0.0
 
     # ---- 表示 -------------------------------------------------
     def _print(self, message: str):
         """表示は必ずここを通す。プロンプトが出ていれば消してから出力する。"""
         if self._prompt_shown:
-            self.write("\r" + " " * len(self.prompt) + "\r")
+            self.write("\r" + " " * self._prompt_len + "\r")
             self._prompt_shown = False
         self.out(message)
 
@@ -156,10 +167,59 @@ class Repl:
             self._print(message)
             shown = True
 
+    def _current_prompt(self) -> str:
+        if self._run_state == "armed":
+            return "[ARMED] " + self.prompt
+        if self._run_state == "running":
+            return "[RUNNING] " + self.prompt
+        return self.prompt
+
     def _show_prompt(self):
         if not self._prompt_shown:
-            self.write(self.prompt)
+            text = self._current_prompt()
+            self.write(text)
+            self._prompt_len = len(text)
             self._prompt_shown = True
+
+    # ---- 走行モード ----------------------------------------------
+    def start_run_mode(self, start: Callable[[], None], finish: Callable[[], None],
+                       debounce_s: float = 0.5):
+        """緊急停止のため、何を入力しても（空のEnterでも）進むモードに入る。
+
+        armed   : 次の入力で start() を実行し running へ（"cancel" だけは中止）。
+                  このモードに入った直後の debounce_s 秒も入力を無視する
+                  （"run" の Enter が二重に入って即スタートする事故を防ぐ）
+        running : 開始の入力から debounce_s 秒は入力を無視（キーボードの連打対策）。
+                  その後の次の入力で finish() を実行して通常モードへ戻る
+        """
+        self._run_start = start
+        self._run_finish = finish
+        self._run_debounce_s = debounce_s
+        self._run_state = "armed"
+        self._run_armed_at = self.clock()
+        self._print("RUN MODE: press Enter (or any key + Enter) to START. "
+                    "Type 'cancel' to abort.")
+
+    def _handle_run_input(self, line: str) -> None:
+        if self._run_state == "armed":
+            if line.strip().lower() == "cancel":
+                self._run_state = None
+                self._print("Cancelled. Back to normal mode.")
+                return
+            if self.clock() - self._run_armed_at < self._run_debounce_s:
+                self._print(f"(ignored: input within {self._run_debounce_s:g} s of RUN MODE)")
+                return
+            self._run_start()
+            self._run_state = "running"
+            self._run_started_at = self.clock()
+            self._print("STARTED. Press Enter (or any key + Enter) to FINISH / emergency stop.")
+            return
+
+        if self.clock() - self._run_started_at < self._run_debounce_s:
+            self._print(f"(ignored: input within {self._run_debounce_s:g} s of START)")
+            return
+        self._run_state = None
+        self._run_finish()
 
     # ---- 本体 -------------------------------------------------
     def run(self) -> int:
@@ -182,6 +242,14 @@ class Repl:
                 if line is None:
                     continue
                 self._prompt_shown = False   # 入力のEnterで行が進んだ
+                if self._run_state is not None:
+                    if line is EOF_MARK:
+                        if self._run_state == "running":
+                            self._run_finish()       # 入力が閉じても走行中なら停止する
+                        break
+                    self._handle_run_input(line)
+                    self._show_prompt()
+                    continue
                 if line is EOF_MARK:
                     break
                 if not self._handle(line):
