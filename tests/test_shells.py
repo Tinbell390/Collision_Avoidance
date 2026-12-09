@@ -3,7 +3,7 @@ import pytest
 import labtool.cli as cli
 from labtool.exitcodes import ExitCode
 from labtool.repl import Repl
-from labtool.shells import ESPNOW_SHELL, SHELLS, TEST_SHELL, _normalize_mac
+from labtool.shells import COLLIDE_SHELL, ESPNOW_SHELL, SHELLS, TEST_SHELL, TUNE_SHELL, _normalize_mac
 from monitor.serial_common import SerialManager
 
 from helpers import FakeManager, ListReader, make_port
@@ -85,7 +85,7 @@ def test_help_lists_shortcuts():
 
 # ---- CLI 結線 ----------------------------------------------------------
 def test_shell_names_registered():
-    assert set(SHELLS) == {"test", "espnow"}
+    assert set(SHELLS) == {"test", "espnow", "tune", "collide"}
 
 
 @pytest.mark.parametrize("name,expect", [("test", "test"), ("espnow", "espnow")])
@@ -123,3 +123,42 @@ def test_cli_shell_wrong_firmware_returns_whoami_code(monkeypatch, capsys):
     monkeypatch.setattr(cli, "StdinReader", lambda: ListReader([]))
     assert cli.main(["shell", "espnow", "--port", "COM3"]) == ExitCode.WHOAMI
     assert "Flash firmware for 'espnow'" in capsys.readouterr().err
+
+
+# ---- exp2（tune）-------------------------------------------------------
+def test_tune_commands_match_firmware_format():
+    _, m, out = run_shell_spec(TUNE_SHELL, ["speed 100", "gain 1 0.02 0.5", "start", "finish"])
+    assert m.sent == ["speed 100", "gain 1.0 0.02 0.5", "start lonery", "finish"]
+    assert any("Waiting for the log transfer" in o for o in out)
+
+
+@pytest.mark.parametrize("line", ["speed", "speed x", "speed 1 2", "speed 1.5",
+                                  "gain", "gain 1 2", "gain a b c", "start now"])
+def test_tune_invalid_arguments_are_not_sent(line):
+    _, m, out = run_shell_spec(TUNE_SHELL, [line])
+    assert m.sent == []
+    assert any("Usage:" in o for o in out)
+
+
+# ---- exp3（collide）----------------------------------------------------
+@pytest.mark.parametrize("line,sent", [
+    ("start", "start"),
+    ("start --collision", "start collision"),
+    ("start collision", "start collision"),
+    ("start --COLLISION", "start collision"),
+])
+def test_collide_start(line, sent):
+    _, m, _ = run_shell_spec(COLLIDE_SHELL, [line])
+    assert m.sent == [sent]
+
+
+def test_collide_start_rejects_other_flags_and_finish_works():
+    _, m, out = run_shell_spec(COLLIDE_SHELL, ["start --bogus", "finish"])
+    assert m.sent == ["finish"]
+    assert any("Usage: start [--collision]" in o for o in out)
+
+
+def test_log_shells_declare_modes_and_analysis():
+    assert (TUNE_SHELL.log_mode, TUNE_SHELL.analysis) == ("each", "exp2")
+    assert (COLLIDE_SHELL.log_mode, COLLIDE_SHELL.analysis) == ("pair", "exp3")
+    assert TEST_SHELL.log_mode is None and ESPNOW_SHELL.log_mode is None

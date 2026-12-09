@@ -14,6 +14,8 @@ import sys
 import threading
 from typing import Callable
 
+import serial
+
 from monitor.serial_common import SerialManager
 
 from .exitcodes import ExitCode
@@ -22,7 +24,44 @@ EOF_MARK = object()   # 標準入力が閉じたことを表す
 
 
 class CliSerialManager(SerialManager):
-    """表示を REPL に一元化するため、log() は標準出力へ直接 print しない。"""
+    """表示を REPL に一元化するため、log() は標準出力へ直接 print しない。
+
+    受信した各行は handle_line() に渡す（既定は表示するだけ）。
+    ログ転送を解釈したい場合は handle_line() を差し替える（LoggingSerialManager）。
+    """
+
+    data_failed = False      # データの受信・保存に失敗したら True（終了コード5）
+
+    def handle_line(self, text: str) -> None:
+        self.log(f"{self.rx_prefix}{text}")
+
+    def receive_loop(self):
+        while self.running:
+            with self._lock:
+                ser = self.ser
+            if ser is None:
+                break
+            try:
+                line = ser.readline()
+                if not line:
+                    continue
+                text = line.decode(errors="replace").strip()
+                if text:
+                    self.handle_line(text)
+            except (serial.SerialException, OSError) as exc:
+                if self.running:
+                    self.log(f"Receive Error: {exc}")
+                    with self._lock:
+                        self.running = False
+                        if self.ser is ser:
+                            self.ser = None
+                    try:
+                        ser.close()
+                    except Exception:
+                        pass
+                    self.event_queue.put(("disconnected", str(exc)))
+                break
+        self.running = False
 
     def log(self, text):
         message = str(text)
@@ -151,6 +190,8 @@ class Repl:
         finally:
             self.manager.disconnect()
             self._drain_messages()
+        if code == ExitCode.OK and getattr(self.manager, "data_failed", False):
+            code = ExitCode.DATA
         return int(code)
 
     def _check_events(self):
