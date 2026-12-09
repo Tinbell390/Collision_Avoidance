@@ -70,7 +70,7 @@ class Repl:
         "Commands:\n"
         "  help          show this help\n"
         "  quit / exit   disconnect and leave\n"
-        "  (anything else is sent to the device as-is)"
+        "  (anything else is sent to the device as-is, unless this shell restricts it)"
     )
 
     def __init__(
@@ -83,6 +83,7 @@ class Repl:
         commands: dict[str, Callable[[list[str], "Repl"], None]] | None = None,
         passthrough: bool = True,
         poll_s: float = 0.05,
+        help_lines=(),
     ):
         self.manager = manager
         self.reader = reader
@@ -92,6 +93,7 @@ class Repl:
         self.commands = commands or {}
         self.passthrough = passthrough
         self.poll_s = poll_s
+        self.help_lines = tuple(help_lines)
         self._prompt_shown = False
 
     # ---- 表示 -------------------------------------------------
@@ -101,6 +103,10 @@ class Repl:
             self.write("\r" + " " * len(self.prompt) + "\r")
             self._prompt_shown = False
         self.out(message)
+
+    def show(self, message: str):
+        """コマンドハンドラ向けの表示用。"""
+        self._print(message)
 
     def _drain_messages(self) -> bool:
         shown = False
@@ -167,7 +173,11 @@ class Repl:
             return False
         if name == "help":
             self._print(self.HELP)
-            if self.commands:
+            if self.help_lines:
+                self._print("Shortcuts:")
+                for line in self.help_lines:
+                    self._print(line)
+            elif self.commands:
                 self._print("Shortcuts: " + ", ".join(sorted(self.commands)))
             return True
         if name in self.commands:
