@@ -63,7 +63,7 @@ SOURCE_CODE_START_MARKER = "<!-- B begin auto generated appendix -->"
 SOURCE_CODE_END_MARKER = "<!-- B end auto generated appendix -->"
 
 # ファイル構造の図キャプション（実験書内の図番号に合わせて変更する）
-FIGURE_LABEL = "図5"
+FIGURE_LABEL = "図4"
 FIGURE_CAPTION_TEXT = "プロジェクトのファイル構造"
 
 # プログラムのリストキャプションの接頭辞（"リスト1", "リスト2", ... と連番になる）

@@ -14,10 +14,14 @@ dependencies = [
 ]
 
 [dependency-groups]
-# 開発・検証用（学生向け環境には含めない: uv sync --no-dev）
+# 開発・検証用。学生向け環境には含めない（既定の uv sync / uv run では入らない）。
+# 教員・開発者は: uv sync --group dev  →  uv run pytest
 dev = [
     "pytest",
 ]
+
+[tool.uv]
+default-groups = []
 
 [project.scripts]
 exp = "labtool.cli:main"
