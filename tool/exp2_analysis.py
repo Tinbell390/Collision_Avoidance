@@ -6,7 +6,7 @@ exp2_analysis.py
 --------------------------------------------------------------------
 概要
 --------------------------------------------------------------------
-exp2_monitor.py が保存したCSVログ (Time_us, Speed_cm_s, Target_speed_cm_s,
+exp shell tune が保存したCSVログ (Time_us, Speed_cm_s, Target_speed_cm_s,
 PWM, Line_count, EnterTime_us, ExitTime_us) を読み込み、下記9項目の解析を
 行って output/<タイムスタンプ>/ 以下に figure/ (グラフ画像) と report.md
 (解析結果のレポート) を出力する。
@@ -28,21 +28,17 @@ PWM, Line_count, EnterTime_us, ExitTime_us) を読み込み、下記9項目の�
 --------------------------------------------------------------------
     python exp2_analysis.py [CSVファイルパス]
 
-exp2_monitor.py から呼び出すことを想定し、実行時引数はCSVファイルパス
+exp shell tune（labtool）から呼び出すことを想定し、実行時引数はCSVファイルパス
 1つのみを受け取る。引数が無い場合は default_file を使用する。
-解析完了後、report.mdの内容と図を表示するビューアウィンドウが自動で
-ポップアップする(SHOW_REPORT_VIEWER = False にすると表示しない)。
 
 必要ライブラリ
     numpy, matplotlib  (matplotlib.use("Agg") によりGUI無しでも動作する)
-    tkinter (ビューア表示用。標準ライブラリに含まれる)
 """
 
 import sys
 import os
 import re
 import csv
-import math
 
 import numpy as np
 import matplotlib
@@ -77,12 +73,6 @@ TARGET_STEP_MIN_DIFF = 1.0
 # ステップ後、目標値の許容範囲に一度も入らないまま区間が長く続く場合でも、
 # この時間を超えた後の変動(再度の乱れ等)はオーバーシュートに含めない。
 TRANSIENT_WINDOW_S = 2.0
-
-# 解析完了後にレポートビューアのウィンドウを自動表示するかどうか
-SHOW_REPORT_VIEWER = True
-
-# ビューア内で画像を表示する際の最大幅 [px] (これを超える場合は整数倍で縮小する)
-VIEWER_MAX_IMAGE_WIDTH = 820
 
 
 # =====================================================================
@@ -595,85 +585,6 @@ def build_report(csv_path, out_dir, data, mae, rmse, step_results, pid_result,
 
 
 # =====================================================================
-# レポートビューア (tkinterポップアップ)
-# =====================================================================
-
-_MD_IMAGE_PATTERN = re.compile(r"^!\[[^\]]*\]\(([^)]+)\)$")
-
-
-def show_report_viewer(out_dir):
-    """
-    report.md の内容と図を1つのウィンドウにまとめて表示する簡易ビューア。
-    Markdownの厳密なレンダリングは行わず、見出し(#, ##)・画像(![]())・
-    テーブル行(|...|)・通常テキストを簡易的に区別して表示する。
-    """
-    import tkinter as tk
-    from tkinter.scrolledtext import ScrolledText
-
-    report_path = os.path.join(out_dir, "report.md")
-    if not os.path.isfile(report_path):
-        print(f"report.mdが見つからないため、ビューアは表示しません: {report_path}")
-        return
-
-    with open(report_path, "r", encoding="utf-8") as f:
-        md_lines = f.read().splitlines()
-
-    root = tk.Tk()
-    root.title(f"実験2 解析結果 - {os.path.basename(out_dir)}")
-    root.geometry("900x850")
-
-    text = ScrolledText(root, wrap="word", font=("", 10))
-    text.pack(fill="both", expand=True, padx=4, pady=4)
-
-    text.tag_configure("h1", font=("", 18, "bold"), spacing1=6, spacing3=10)
-    text.tag_configure("h2", font=("", 14, "bold"), spacing1=14, spacing3=6)
-    text.tag_configure("body", font=("", 10))
-    text.tag_configure("mono", font=("Courier", 9))
-
-    # 画像のPhotoImage参照 (GCで消えないようウィジェットにぶら下げておく)
-    text._image_refs = []
-
-    for line in md_lines:
-        m = _MD_IMAGE_PATTERN.match(line.strip())
-
-        if m:
-            img_rel_path = m.group(1)
-            img_path = os.path.normpath(os.path.join(out_dir, img_rel_path))
-
-            if os.path.isfile(img_path):
-                try:
-                    img = tk.PhotoImage(file=img_path)
-
-                    if img.width() > VIEWER_MAX_IMAGE_WIDTH:
-                        factor = math.ceil(img.width() / VIEWER_MAX_IMAGE_WIDTH)
-                        img = img.subsample(factor, factor)
-
-                    text._image_refs.append(img)
-                    text.image_create("end", image=img)
-                    text.insert("end", "\n\n")
-                except Exception as e:
-                    text.insert("end", f"[画像読み込み失敗: {img_rel_path} ({e})]\n\n", "body")
-            else:
-                text.insert("end", f"[画像が見つかりません: {img_rel_path}]\n\n", "body")
-            continue
-
-        if line.startswith("# "):
-            text.insert("end", line[2:] + "\n\n", "h1")
-        elif line.startswith("## "):
-            text.insert("end", line[3:] + "\n\n", "h2")
-        elif line.strip().startswith("|"):
-            text.insert("end", line + "\n", "mono")
-        elif line.strip() == "":
-            text.insert("end", "\n")
-        else:
-            text.insert("end", line + "\n", "body")
-
-    text.configure(state="disabled")
-
-    root.mainloop()
-
-
-# =====================================================================
 # メイン処理
 # =====================================================================
 
@@ -746,13 +657,7 @@ def main():
         print(f"エラー: ファイルが見つかりません: {csv_path}")
         sys.exit(1)
 
-    out_dir = analyze(csv_path)
-
-    if SHOW_REPORT_VIEWER:
-        try:
-            show_report_viewer(out_dir)
-        except Exception as e:
-            print(f"レポートビューアの表示に失敗しました (解析結果自体は{out_dir}に保存済みです): {e}")
+    analyze(csv_path)
 
 
 if __name__ == "__main__":

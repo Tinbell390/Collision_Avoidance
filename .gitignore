@@ -20,3 +20,6 @@ Thumbs.db
 memo.txt
 
 # 
+
+# pytest
+.pytest_cache/

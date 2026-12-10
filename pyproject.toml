@@ -1,0 +1,38 @@
+[project]
+name = "collision-avoidance"
+version = "0.1.0"
+description = "車車間通信を用いた衝突回避実験（実験環境・モニタ・解析ツール）"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "pyserial",
+    "numpy",
+    "pandas",
+    "matplotlib",
+    "scipy",
+    "platformio==6.2.0",
+]
+
+[dependency-groups]
+# 開発・検証用。学生向け環境には含めない（既定の uv sync / uv run では入らない）。
+# 教員・開発者は: uv sync --group dev  →  uv run pytest
+dev = [
+    "pytest",
+]
+
+[tool.uv]
+default-groups = []
+
+[project.scripts]
+exp = "labtool.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+# monitor/ は serial_common を共有するため labtool と同じくパッケージとして含める
+packages = ["labtool", "monitor"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

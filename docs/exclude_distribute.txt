@@ -9,31 +9,31 @@
 #   - 末尾が '/' のパターンはディレクトリのみに一致
 #   - '*' 等のワイルドカードは fnmatch 相当で解釈
 #
-# 例:
-# 実験書.md
-# 実験書.pdf
-# answer_key/
+# 注意: pyproject.toml / uv.lock / .python-version / labtool/ / monitor/ は配布対象です
+#       （uv sync と exp コマンドに必要）。
+
 # Git
-
-
 .git
 .gitignore
 
 # PlatformIO
 .pio/
 
-# Python
+# Python / uv
 __pycache__/
 *.pyc
 .venv
+.pytest_cache/
 
+# 教員用（学生には配布しない）
+tests/
 
 # pdf
 *.pdf
 
 lib/
 
-# 
+#
 log/
 output/
 lesson/assignment/

@@ -1,5 +1,4 @@
 # build.py（実験書への付録埋め込み）専用の除外パターン
-# 旧 exclude.txt の内容をここに移してください。
 #
 # 仕様:
 #   - '#' で始まる行はコメント
@@ -7,9 +6,8 @@
 #   - 末尾が '/' のパターンはディレクトリのみに一致
 #   - '*' 等のワイルドカードは fnmatch 相当で解釈
 #
-# 例:
-# *.png
-# build/
+# 付録には「実験で読み書きするプログラム」（src/, include/, tool/, platformio.ini）を載せる。
+# CLI基盤（labtool/, monitor/）と開発用ファイルは載せない。
 
 # Git
 .git
@@ -18,11 +16,22 @@
 # PlatformIO
 .pio/
 
-# Python
+# Python / uv
 __pycache__/
 *.pyc
 .venv
+.pytest_cache/
+.python-version
+python-version
+pyproject.toml
+uv.lock
 
+# CLI基盤・テスト（付録の対象外）
+# 注意: 'monitor/' と書くと src/monitor/（モニタ用マイコンのファーム）まで除外されてしまう。
+#       fnmatch が名前だけで照合するため、ルート直下のみを指す 'monitor/*' の形で書く。
+labtool/*
+monitor/*
+tests/*
 
 # pdf
 *.pdf
@@ -30,7 +39,7 @@ __pycache__/
 
 lib/
 
-# 
+#
 log/
 output/
 lesson/
@@ -40,7 +49,5 @@ lesson/
 .idea/
 
 README.md
-requirements.txt
-setup.dat
-setup.ps1
 setup.sh
+setup.bat
