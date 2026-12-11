@@ -1,88 +1,105 @@
-
 #include <Arduino.h>
-#include "driver/pcnt.h"
+#include "soc/gpio_struct.h"
 
-// EC10E 接続ピン
-constexpr gpio_num_t ENC_A = GPIO_NUM_4;
-constexpr gpio_num_t ENC_B = GPIO_NUM_5;
+// パルスカウンタによるEC10Eの計測成功
+// s3ならパルスカウンタでロータリエンコーダの情報を取得できる
 
-// PCNT設定
-constexpr pcnt_unit_t PCNT_UNIT = PCNT_UNIT_0;
+constexpr int ENC_A = 4;
+constexpr int ENC_B = 5;
 
-// 1回転あたりの想定カウント数
-// 12 P/R × 4逓倍 = 48 count/rev
-constexpr int COUNTS_PER_REV = 48;
+constexpr uint32_t REPORT_INTERVAL_MS = 100;
 
-// 10msごとに出力
-constexpr uint32_t PRINT_INTERVAL_MS = 10;
+// 状態番号を位相順序に変換する
+// GPIO状態: 00, 01, 10, 11
+// 位相順序: 00 -> 10 -> 11 -> 01 -> 00
+const int8_t phaseRank[4] = {
+    0,  // 00
+    3,  // 01
+    1,  // 10
+    2   // 11
+};
 
-uint32_t lastPrintTime = 0;
+uint8_t previousState = 0;
 
-void setupEncoder() {
-    pcnt_config_t configA = {};
-    configA.pulse_gpio_num = ENC_A;
-    configA.ctrl_gpio_num = ENC_B;
-    configA.channel = PCNT_CHANNEL_0;
-    configA.unit = PCNT_UNIT;
-    configA.pos_mode = PCNT_COUNT_INC;
-    configA.neg_mode = PCNT_COUNT_DEC;
-    configA.lctrl_mode = PCNT_MODE_REVERSE;
-    configA.hctrl_mode = PCNT_MODE_KEEP;
-    configA.counter_h_lim = 32767;
-    configA.counter_l_lim = -32768;
+int64_t totalCount = 0;
+uint32_t forwardCount = 0;
+uint32_t reverseCount = 0;
+uint32_t invalidCount = 0;
 
-    pcnt_config_t configB = {};
-    configB.pulse_gpio_num = ENC_B;
-    configB.ctrl_gpio_num = ENC_A;
-    configB.channel = PCNT_CHANNEL_1;
-    configB.unit = PCNT_UNIT;
-    configB.pos_mode = PCNT_COUNT_INC;
-    configB.neg_mode = PCNT_COUNT_DEC;
-    configB.lctrl_mode = PCNT_MODE_KEEP;
-    configB.hctrl_mode = PCNT_MODE_REVERSE;
-    configB.counter_h_lim = 32767;
-    configB.counter_l_lim = -32768;
+uint32_t lastReportTime = 0;
 
-    pcnt_unit_config(&configA);
-    pcnt_unit_config(&configB);
+uint8_t readEncoderState() {
+    // GPIO4とGPIO5を同時に読み取る
+    uint32_t gpioValue = GPIO.in;
 
-    // ノイズフィルタ
-    pcnt_set_filter_value(PCNT_UNIT, 100);
-    pcnt_filter_enable(PCNT_UNIT);
+    uint8_t a = (gpioValue >> ENC_A) & 1;
+    uint8_t b = (gpioValue >> ENC_B) & 1;
 
-    // カウンタ初期化
-    pcnt_counter_pause(PCNT_UNIT);
-    pcnt_counter_clear(PCNT_UNIT);
-    pcnt_counter_resume(PCNT_UNIT);
+    return (a << 1) | b;
 }
 
 void setup() {
     Serial.begin(115200);
-    delay(500);
 
-    setupEncoder();
+    // 外部プルアップ抵抗を使用
+    pinMode(ENC_A, INPUT);
+    pinMode(ENC_B, INPUT);
 
-    Serial.println("EC10E pulse counter test");
-    Serial.println("time_ms,count,revolutions");
+    delay(100);
+
+    previousState = readEncoderState();
+    lastReportTime = millis();
+
+    Serial.println("time_ms,total,delta,forward,reverse,invalid,state");
 }
 
 void loop() {
+    uint8_t currentState = readEncoderState();
+
+    if (currentState != previousState) {
+        int oldRank = phaseRank[previousState];
+        int newRank = phaseRank[currentState];
+
+        int difference = (newRank - oldRank + 4) % 4;
+
+        if (difference == 1) {
+            // 正方向の遷移
+            totalCount++;
+            forwardCount++;
+        }
+        else if (difference == 3) {
+            // 逆方向の遷移
+            totalCount--;
+            reverseCount++;
+        }
+        else {
+            // 2ビット同時変化に相当する遷移
+            invalidCount++;
+        }
+
+        previousState = currentState;
+    }
+
     uint32_t now = millis();
 
-    if (now - lastPrintTime >= PRINT_INTERVAL_MS) {
-        lastPrintTime = now;
+    if (now - lastReportTime >= REPORT_INTERVAL_MS) {
+        static int64_t previousTotal = 0;
 
-        int16_t count = 0;
-        pcnt_get_counter_value(PCNT_UNIT, &count);
-
-        float revolutions =
-            static_cast<float>(count) / COUNTS_PER_REV;
+        int64_t delta = totalCount - previousTotal;
 
         Serial.printf(
-            "%lu,%d,%.4f\n",
-            static_cast<unsigned long>(now),
-            count,
-            revolutions
+            "%lu,%lld,%lld,%lu,%lu,%lu,%d%d\n",
+            (unsigned long)now,
+            (long long)totalCount,
+            (long long)delta,
+            (unsigned long)forwardCount,
+            (unsigned long)reverseCount,
+            (unsigned long)invalidCount,
+            (previousState >> 1) & 1,
+            previousState & 1
         );
+
+        previousTotal = totalCount;
+        lastReportTime = now;
     }
 }
